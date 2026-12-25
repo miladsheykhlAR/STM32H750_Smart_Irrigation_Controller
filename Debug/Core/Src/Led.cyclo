@@ -1,0 +1,8 @@
+../Core/Src/Led.c:4:22:Led_GetPort	3
+../Core/Src/Led.c:17:17:Led_GetPin	3
+../Core/Src/Led.c:30:6:Led_Init	1
+../Core/Src/Led.c:51:19:Led_Write	4
+../Core/Src/Led.c:65:19:Led_On	1
+../Core/Src/Led.c:70:19:Led_Off	1
+../Core/Src/Led.c:75:19:Led_Toggle	3
+../Core/Src/Led.c:89:15:Led_Read	3

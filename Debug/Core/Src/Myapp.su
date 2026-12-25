@@ -1,0 +1,4 @@
+../Core/Src/Myapp.c:8:6:Myapp_Init	8	static
+../Core/Src/Myapp.c:21:6:Myapp_Loop	120	static
+../Core/Src/Myapp.c:63:19:Myapp_UART_SendString	16	static
+../Core/Src/Myapp.c:74:19:Myapp_UART_ReadLine	32	static

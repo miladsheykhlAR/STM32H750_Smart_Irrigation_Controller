@@ -1,0 +1,529 @@
+#include "LcdTft.h"
+#include <stddef.h>
+#include <string.h>
+
+extern LTDC_HandleTypeDef hltdc;
+
+/* RGB565 framebuffer fits in the STM32H750B-DK D1 AXI SRAM. */
+static uint16_t lcd_framebuffer[LCDTFT_WIDTH * LCDTFT_HEIGHT]
+    __attribute__((aligned(32)));
+static uint8_t lcd_initialized;
+
+/* The framebuffer is 32-byte aligned and its size is a multiple of 32. */
+void LcdTft_Flush(void)
+{
+  SCB_CleanDCache_by_Addr((uint32_t *)lcd_framebuffer,
+                          (int32_t)sizeof(lcd_framebuffer));
+  __DSB();
+}
+
+/* 5x7 font: uppercase letters, digits, space and common punctuation. */
+static const char lcd_glyph_chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:!?-_/%";
+static const uint8_t lcd_glyphs[][5] =
+{
+  {0x7E,0x11,0x11,0x11,0x7E}, {0x7F,0x49,0x49,0x49,0x36},
+  {0x3E,0x41,0x41,0x41,0x22}, {0x7F,0x41,0x41,0x22,0x1C},
+  {0x7F,0x49,0x49,0x49,0x41}, {0x7F,0x09,0x09,0x09,0x01},
+  {0x3E,0x41,0x49,0x49,0x7A}, {0x7F,0x08,0x08,0x08,0x7F},
+  {0x00,0x41,0x7F,0x41,0x00}, {0x20,0x40,0x41,0x3F,0x01},
+  {0x7F,0x08,0x14,0x22,0x41}, {0x7F,0x40,0x40,0x40,0x40},
+  {0x7F,0x02,0x0C,0x02,0x7F}, {0x7F,0x04,0x08,0x10,0x7F},
+  {0x3E,0x41,0x41,0x41,0x3E}, {0x7F,0x09,0x09,0x09,0x06},
+  {0x3E,0x41,0x51,0x21,0x5E}, {0x7F,0x09,0x19,0x29,0x46},
+  {0x46,0x49,0x49,0x49,0x31}, {0x01,0x01,0x7F,0x01,0x01},
+  {0x3F,0x40,0x40,0x40,0x3F}, {0x1F,0x20,0x40,0x20,0x1F},
+  {0x3F,0x40,0x38,0x40,0x3F}, {0x63,0x14,0x08,0x14,0x63},
+  {0x07,0x08,0x70,0x08,0x07}, {0x61,0x51,0x49,0x45,0x43},
+  {0x3E,0x45,0x49,0x51,0x3E}, {0x00,0x42,0x7F,0x40,0x00},
+  {0x62,0x51,0x49,0x49,0x46}, {0x22,0x41,0x49,0x49,0x36},
+  {0x18,0x14,0x12,0x7F,0x10}, {0x2F,0x49,0x49,0x49,0x31},
+  {0x3E,0x49,0x49,0x49,0x32}, {0x01,0x71,0x09,0x05,0x03},
+  {0x36,0x49,0x49,0x49,0x36}, {0x26,0x49,0x49,0x49,0x3E},
+  {0x00,0x00,0x00,0x00,0x00}, {0x00,0x60,0x60,0x00,0x00},
+  {0x00,0x40,0x20,0x00,0x00}, {0x00,0x36,0x36,0x00,0x00},
+  {0x00,0x00,0x5F,0x00,0x00}, {0x02,0x01,0x51,0x09,0x06},
+  {0x08,0x08,0x08,0x08,0x08}, {0x08,0x08,0x08,0x08,0x08},
+  {0x20,0x10,0x08,0x04,0x02}, {0x63,0x13,0x08,0x64,0x63}
+};
+
+static const uint8_t *LcdTft_GetGlyph(char character)
+{
+  const char *glyph;
+
+  if ((character >= 'a') && (character <= 'z'))
+  {
+    character = (char)(character - ('a' - 'A'));
+  }
+
+  glyph = strchr(lcd_glyph_chars, character);
+  if (glyph == NULL)
+  {
+    glyph = strchr(lcd_glyph_chars, '?');
+  }
+
+  return lcd_glyphs[(uint32_t)(glyph - lcd_glyph_chars)];
+}
+
+HAL_StatusTypeDef LcdTft_Init(void)
+{
+  LTDC_LayerCfgTypeDef layer = {0};
+
+  if (lcd_initialized != 0U)
+  {
+    return HAL_OK;
+  }
+
+  /* The panel reset is active low. */
+  HAL_GPIO_WritePin(LCD_RST_GPIO_Port, LCD_RST_Pin, GPIO_PIN_RESET);
+  HAL_Delay(20U);
+  HAL_GPIO_WritePin(LCD_RST_GPIO_Port, LCD_RST_Pin, GPIO_PIN_SET);
+  HAL_Delay(120U);
+
+  layer.WindowX0 = 0U;
+  layer.WindowX1 = LCDTFT_WIDTH;
+  layer.WindowY0 = 0U;
+  layer.WindowY1 = LCDTFT_HEIGHT;
+  layer.PixelFormat = LTDC_PIXEL_FORMAT_RGB565;
+  layer.Alpha = 255U;
+  layer.Alpha0 = 0U;
+  layer.BlendingFactor1 = LTDC_BLENDING_FACTOR1_CA;
+  layer.BlendingFactor2 = LTDC_BLENDING_FACTOR2_CA;
+  layer.FBStartAdress = (uint32_t)lcd_framebuffer;
+  layer.ImageWidth = LCDTFT_WIDTH;
+  layer.ImageHeight = LCDTFT_HEIGHT;
+
+  if (HAL_LTDC_ConfigLayer(&hltdc, &layer, 0U) != HAL_OK)
+  {
+    return HAL_ERROR;
+  }
+
+  lcd_initialized = 1U;
+  LcdTft_Clear(LCDTFT_COLOR_BLACK);
+  return LcdTft_DisplayOn();
+}
+
+void LcdTft_DeInit(void)
+{
+  LcdTft_DisplayOff();
+  lcd_initialized = 0U;
+}
+
+void LcdTft_ShowDemo(void)
+{
+  const uint16_t background = LCDTFT_RGB565(8U, 18U, 34U);
+  const uint16_t panel = LCDTFT_RGB565(18U, 35U, 53U);
+  const uint16_t panel_edge = LCDTFT_RGB565(38U, 62U, 80U);
+  const uint16_t accent = LCDTFT_RGB565(20U, 190U, 170U);
+  const uint16_t muted = LCDTFT_RGB565(150U, 170U, 185U);
+  const uint16_t track = LCDTFT_RGB565(42U, 59U, 75U);
+
+  LcdTft_Clear(background);
+  (void)LcdTft_FillRect(0U, 0U, LCDTFT_WIDTH, 54U,
+                        LCDTFT_RGB565(13U, 29U, 46U));
+  (void)LcdTft_FillRect(0U, 52U, LCDTFT_WIDTH, 2U, accent);
+  (void)LcdTft_WriteStringScaled(16U, 14U, "SMART IRRIGATION", 2U,
+                                 LCDTFT_COLOR_WHITE,
+                                 LCDTFT_RGB565(13U, 29U, 46U));
+  (void)LcdTft_FillRect(359U, 14U, 105U, 27U,
+                        LCDTFT_RGB565(20U, 67U, 66U));
+  (void)LcdTft_WriteString(368U, 24U, "SYSTEM ONLINE",
+                           LCDTFT_RGB565(125U, 245U, 210U),
+                           LCDTFT_RGB565(20U, 67U, 66U));
+
+  (void)LcdTft_FillRect(16U, 68U, 216U, 112U, panel);
+  (void)LcdTft_DrawRect(16U, 68U, 216U, 112U, panel_edge);
+  (void)LcdTft_WriteString(29U, 81U, "SOIL MOISTURE", muted, panel);
+  (void)LcdTft_WriteStringScaled(29U, 101U, "68%", 3U,
+                                 LCDTFT_COLOR_WHITE, panel);
+  (void)LcdTft_WriteString(29U, 145U, "OPTIMAL", accent, panel);
+  (void)LcdTft_FillRect(124U, 149U, 91U, 7U, track);
+  (void)LcdTft_FillRect(124U, 149U, 62U, 7U, accent);
+
+  (void)LcdTft_FillRect(248U, 68U, 216U, 112U, panel);
+  (void)LcdTft_DrawRect(248U, 68U, 216U, 112U, panel_edge);
+  (void)LcdTft_WriteString(261U, 81U, "WATER LEVEL", muted, panel);
+  (void)LcdTft_WriteStringScaled(261U, 101U, "82%", 3U,
+                                 LCDTFT_COLOR_WHITE, panel);
+  (void)LcdTft_WriteString(261U, 145U, "TANK GOOD", accent, panel);
+  (void)LcdTft_FillRect(356U, 149U, 91U, 7U, track);
+  (void)LcdTft_FillRect(356U, 149U, 75U, 7U,
+                        LCDTFT_RGB565(45U, 190U, 220U));
+
+  (void)LcdTft_FillRect(16U, 194U, 448U, 62U, panel);
+  (void)LcdTft_DrawRect(16U, 194U, 448U, 62U, panel_edge);
+  (void)LcdTft_WriteString(29U, 207U, "PUMP STATUS", muted, panel);
+  (void)LcdTft_FillRect(29U, 226U, 50U, 20U,
+                        LCDTFT_RGB565(20U, 67U, 66U));
+  (void)LcdTft_WriteString(42U, 232U, "ON",
+                           LCDTFT_RGB565(125U, 245U, 210U),
+                           LCDTFT_RGB565(20U, 67U, 66U));
+  (void)LcdTft_FillRect(112U, 210U, 1U, 31U, panel_edge);
+  (void)LcdTft_WriteString(132U, 207U, "CONTROL MODE", muted, panel);
+  (void)LcdTft_WriteStringScaled(132U, 226U, "AUTO", 2U,
+                                 LCDTFT_COLOR_WHITE, panel);
+  (void)LcdTft_FillRect(345U, 214U, 1U, 24U, panel_edge);
+  (void)LcdTft_WriteString(363U, 207U, "SENSORS", muted, panel);
+  (void)LcdTft_WriteString(363U, 229U, "READY", accent, panel);
+  LcdTft_Flush();
+}
+
+uint16_t LcdTft_GetWidth(void)
+{
+  return LCDTFT_WIDTH;
+}
+
+uint16_t LcdTft_GetHeight(void)
+{
+  return LCDTFT_HEIGHT;
+}
+
+void LcdTft_BacklightOn(void)
+{
+  GPIO_InitTypeDef gpio = {0};
+
+  /* PK0 is LCD_BL / TIM8_CH3 on STM32H750B-DK. The panel backlight
+   * expects the timer output; a GPIO high does not enable its PWM input. */
+  __HAL_RCC_TIM8_CLK_ENABLE();
+  __HAL_RCC_GPIOK_CLK_ENABLE();
+  gpio.Pin = LCD_BL_Pin;
+  gpio.Mode = GPIO_MODE_AF_PP;
+  gpio.Pull = GPIO_NOPULL;
+  gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  gpio.Alternate = GPIO_AF3_TIM8;
+  HAL_GPIO_Init(LCD_BL_GPIO_Port, &gpio);
+
+  /* TIM8_CH3 at full brightness (about 1 kHz from the board timer clock). */
+  TIM8->CR1 = 0U;
+  TIM8->PSC = 4U;
+  TIM8->ARR = 50000U;
+  TIM8->CCR3 = 50000U;
+  TIM8->CCMR2 = (6U << TIM_CCMR2_OC3M_Pos) | TIM_CCMR2_OC3PE;
+  TIM8->CCER = TIM_CCER_CC3E;
+  TIM8->EGR = TIM_EGR_UG;
+  TIM8->BDTR |= TIM_BDTR_MOE;
+  TIM8->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
+  __DSB();
+  HAL_GPIO_WritePin(LCD_DISP_EN_GPIO_Port, LCD_DISP_EN_Pin, GPIO_PIN_SET);
+}
+
+void LcdTft_BacklightOff(void)
+{
+  TIM8->CR1 &= ~TIM_CR1_CEN;
+  TIM8->CCER &= ~TIM_CCER_CC3E;
+  HAL_GPIO_WritePin(LCD_BL_GPIO_Port, LCD_BL_Pin, GPIO_PIN_RESET);
+  {
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin = LCD_BL_Pin;
+    gpio.Mode = GPIO_MODE_OUTPUT_PP;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    HAL_GPIO_Init(LCD_BL_GPIO_Port, &gpio);
+  }
+  HAL_GPIO_WritePin(LCD_DISP_EN_GPIO_Port, LCD_DISP_EN_Pin, GPIO_PIN_RESET);
+}
+
+HAL_StatusTypeDef LcdTft_DisplayOn(void)
+{
+  if (lcd_initialized == 0U)
+  {
+    return HAL_ERROR;
+  }
+
+  /* ConfigLayer programs layer 0 but does not make the layer visible. */
+  __HAL_LTDC_ENABLE(&hltdc);
+  __HAL_LTDC_LAYER_ENABLE(&hltdc, 0U);
+  __HAL_LTDC_RELOAD_IMMEDIATE_CONFIG(&hltdc);
+  LcdTft_BacklightOn();
+  return HAL_OK;
+}
+
+void LcdTft_DisplayOff(void)
+{
+  LcdTft_BacklightOff();
+  __HAL_LTDC_DISABLE(&hltdc);
+}
+
+void LcdTft_Clear(uint16_t color)
+{
+  uint32_t pixel;
+
+  for (pixel = 0U; pixel < (LCDTFT_WIDTH * LCDTFT_HEIGHT); pixel++)
+  {
+    lcd_framebuffer[pixel] = color;
+  }
+  LcdTft_Flush();
+}
+
+HAL_StatusTypeDef LcdTft_DrawPixel(uint16_t x, uint16_t y, uint16_t color)
+{
+  if ((x >= LCDTFT_WIDTH) || (y >= LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+
+  lcd_framebuffer[(uint32_t)y * LCDTFT_WIDTH + x] = color;
+  LcdTft_Flush();
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_FillRect(uint16_t x, uint16_t y,
+                                  uint16_t width, uint16_t height,
+                                  uint16_t color)
+{
+  uint32_t x_end;
+  uint32_t y_end;
+  uint32_t row;
+  uint32_t column;
+
+  if ((x >= LCDTFT_WIDTH) || (y >= LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+
+  if ((width == 0U) || (height == 0U))
+  {
+    return HAL_OK;
+  }
+
+  x_end = (uint32_t)x + width;
+  y_end = (uint32_t)y + height;
+  if (x_end > LCDTFT_WIDTH)
+  {
+    x_end = LCDTFT_WIDTH;
+  }
+  if (y_end > LCDTFT_HEIGHT)
+  {
+    y_end = LCDTFT_HEIGHT;
+  }
+
+  for (row = y; row < y_end; row++)
+  {
+    for (column = x; column < x_end; column++)
+    {
+      lcd_framebuffer[row * LCDTFT_WIDTH + column] = color;
+    }
+  }
+
+  LcdTft_Flush();
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_DrawHLine(uint16_t x, uint16_t y,
+                                   uint16_t width, uint16_t color)
+{
+  return LcdTft_FillRect(x, y, width, 1U, color);
+}
+
+HAL_StatusTypeDef LcdTft_DrawVLine(uint16_t x, uint16_t y,
+                                   uint16_t height, uint16_t color)
+{
+  return LcdTft_FillRect(x, y, 1U, height, color);
+}
+
+HAL_StatusTypeDef LcdTft_DrawRect(uint16_t x, uint16_t y,
+                                  uint16_t width, uint16_t height,
+                                  uint16_t color)
+{
+  if (((uint32_t)x + width > LCDTFT_WIDTH) ||
+      ((uint32_t)y + height > LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+  if ((width == 0U) || (height == 0U))
+  {
+    return HAL_OK;
+  }
+
+  (void)LcdTft_DrawHLine(x, y, width, color);
+  if (height > 1U)
+  {
+    (void)LcdTft_DrawHLine(x, (uint16_t)(y + height - 1U), width, color);
+  }
+  if (height > 2U)
+  {
+    (void)LcdTft_DrawVLine(x, (uint16_t)(y + 1U), (uint16_t)(height - 2U), color);
+    if (width > 1U)
+    {
+      (void)LcdTft_DrawVLine((uint16_t)(x + width - 1U),
+                             (uint16_t)(y + 1U), (uint16_t)(height - 2U), color);
+    }
+  }
+  else if (width > 1U)
+  {
+    (void)LcdTft_DrawVLine(x, y, height, color);
+    (void)LcdTft_DrawVLine((uint16_t)(x + width - 1U), y, height, color);
+  }
+
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_DrawLine(uint16_t x0, uint16_t y0,
+                                  uint16_t x1, uint16_t y1,
+                                  uint16_t color)
+{
+  int32_t x = x0;
+  int32_t y = y0;
+  int32_t target_x = x1;
+  int32_t target_y = y1;
+  int32_t dx;
+  int32_t dy;
+  int32_t step_x;
+  int32_t step_y;
+  int32_t error;
+
+  if ((x0 >= LCDTFT_WIDTH) || (x1 >= LCDTFT_WIDTH) ||
+      (y0 >= LCDTFT_HEIGHT) || (y1 >= LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+
+  dx = (target_x >= x) ? (target_x - x) : (x - target_x);
+  dy = (target_y >= y) ? (target_y - y) : (y - target_y);
+  step_x = (x < target_x) ? 1 : -1;
+  step_y = (y < target_y) ? 1 : -1;
+  error = dx - dy;
+
+  for (;;)
+  {
+    lcd_framebuffer[(uint32_t)y * LCDTFT_WIDTH + (uint32_t)x] = color;
+    if ((x == target_x) && (y == target_y))
+    {
+      break;
+    }
+
+    {
+      int32_t twice_error = 2 * error;
+      if (twice_error > -dy)
+      {
+        error -= dy;
+        x += step_x;
+      }
+      if (twice_error < dx)
+      {
+        error += dx;
+        y += step_y;
+      }
+    }
+  }
+
+  LcdTft_Flush();
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_DrawCharScaled(uint16_t x, uint16_t y, char character,
+                                        uint8_t scale, uint16_t foreground,
+                                        uint16_t background)
+{
+  const uint8_t *glyph;
+  uint32_t row;
+  uint32_t column;
+  uint32_t pixel_x;
+  uint32_t pixel_y;
+
+  if ((scale == 0U) ||
+      ((uint32_t)x + 6U * scale > LCDTFT_WIDTH) ||
+      ((uint32_t)y + 8U * scale > LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+
+  glyph = LcdTft_GetGlyph(character);
+  for (row = 0U; row < 8U; row++)
+  {
+    for (column = 0U; column < 6U; column++)
+    {
+      uint16_t color = background;
+
+      if ((row < 7U) && (column < 5U) &&
+          ((glyph[column] & (1U << row)) != 0U))
+      {
+        color = foreground;
+      }
+
+      for (pixel_y = 0U; pixel_y < scale; pixel_y++)
+      {
+        for (pixel_x = 0U; pixel_x < scale; pixel_x++)
+        {
+          uint32_t draw_x = (uint32_t)x + column * scale + pixel_x;
+          uint32_t draw_y = (uint32_t)y + row * scale + pixel_y;
+          lcd_framebuffer[draw_y * LCDTFT_WIDTH + draw_x] = color;
+        }
+      }
+    }
+  }
+
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_DrawChar(uint16_t x, uint16_t y, char character,
+                                  uint16_t foreground, uint16_t background)
+{
+  HAL_StatusTypeDef status = LcdTft_DrawCharScaled(x, y, character, 1U,
+                                                   foreground, background);
+  if (status == HAL_OK)
+  {
+    LcdTft_Flush();
+  }
+  return status;
+}
+
+HAL_StatusTypeDef LcdTft_WriteStringScaled(uint16_t x, uint16_t y,
+                                           const char *text, uint8_t scale,
+                                           uint16_t foreground,
+                                           uint16_t background)
+{
+  uint32_t draw_x = x;
+  uint32_t draw_y = y;
+  uint32_t line_start_x = x;
+  uint32_t char_width;
+  uint32_t char_height;
+
+  if ((text == NULL) || (scale == 0U) ||
+      (x >= LCDTFT_WIDTH) || (y >= LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+
+  char_width = 6U * scale;
+  char_height = 8U * scale;
+  while (*text != '\0')
+  {
+    if (*text == '\n')
+    {
+      draw_x = line_start_x;
+      draw_y += char_height;
+      text++;
+      continue;
+    }
+
+    if (draw_x + char_width > LCDTFT_WIDTH)
+    {
+      draw_x = line_start_x;
+      draw_y += char_height;
+    }
+
+    if ((draw_x + char_width > LCDTFT_WIDTH) ||
+        (draw_y + char_height > LCDTFT_HEIGHT))
+    {
+      return HAL_ERROR;
+    }
+
+    if (LcdTft_DrawCharScaled((uint16_t)draw_x, (uint16_t)draw_y,
+                              *text, scale, foreground, background) != HAL_OK)
+    {
+      return HAL_ERROR;
+    }
+
+    draw_x += char_width;
+    text++;
+  }
+
+  LcdTft_Flush();
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_WriteString(uint16_t x, uint16_t y, const char *text,
+                                     uint16_t foreground, uint16_t background)
+{
+  return LcdTft_WriteStringScaled(x, y, text, 1U, foreground, background);
+}
