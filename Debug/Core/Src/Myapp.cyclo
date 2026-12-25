@@ -1,4 +1,7 @@
-../Core/Src/Myapp.c:8:6:Myapp_Init	2
-../Core/Src/Myapp.c:21:6:Myapp_Loop	7
-../Core/Src/Myapp.c:63:19:Myapp_UART_SendString	2
-../Core/Src/Myapp.c:74:19:Myapp_UART_ReadLine	7
+../Core/Src/Myapp.c:34:13:Myapp_DrawCalibrationPrompt	7
+../Core/Src/Myapp.c:62:13:Myapp_DrawTouchDot	5
+../Core/Src/Myapp.c:77:13:Myapp_UpdateTouch	19
+../Core/Src/Myapp.c:214:6:Myapp_Init	3
+../Core/Src/Myapp.c:247:6:Myapp_Loop	5
+../Core/Src/Myapp.c:277:19:Myapp_UART_SendString	2
+../Core/Src/Myapp.c:288:19:Myapp_UART_ReadLine	7

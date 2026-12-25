@@ -11,6 +11,7 @@
 #define TOUCH_REG_FW_VERSION        0xA1U
 #define TOUCH_REG_CHIP_ID           0xA8U
 #define TOUCH_CHIP_ID_FT5336        0x51U
+#define TOUCH_RAW_COORD_MAX         1023U
 #define TOUCH_I2C_TIMEOUT_MS        25U
 #define TOUCH_DEFAULT_DRAG_THRESHOLD 8U
 #define TOUCH_DEFAULT_SWIPE_THRESHOLD 55U
@@ -410,6 +411,153 @@ HAL_StatusTypeDef Touch_Calibrate3Point(const Touch_Point raw[3],
   calibration.y_x_scale_q16 = (int32_t)coefficients[3];
   calibration.y_scale_q16 = (int32_t)coefficients[4];
   calibration.y_offset_q16 = (int32_t)coefficients[5];
+  return Touch_SetCalibration(&calibration);
+}
+
+static HAL_StatusTypeDef Touch_SolveCalibration(const double matrix[3][3],
+                                                const double values[3],
+                                                double result[3])
+{
+  double work[3][4];
+  uint8_t row;
+  uint8_t column;
+  uint8_t pivot;
+
+  for (row = 0U; row < 3U; row++)
+  {
+    for (column = 0U; column < 3U; column++)
+    {
+      work[row][column] = matrix[row][column];
+    }
+    work[row][3] = values[row];
+  }
+
+  for (pivot = 0U; pivot < 3U; pivot++)
+  {
+    uint8_t best = pivot;
+    double magnitude = (work[pivot][pivot] < 0.0) ?
+                       -work[pivot][pivot] : work[pivot][pivot];
+    for (row = (uint8_t)(pivot + 1U); row < 3U; row++)
+    {
+      double candidate = (work[row][pivot] < 0.0) ?
+                         -work[row][pivot] : work[row][pivot];
+      if (candidate > magnitude)
+      {
+        magnitude = candidate;
+        best = row;
+      }
+    }
+    if (magnitude < 1.0e-9)
+    {
+      return HAL_ERROR;
+    }
+    if (best != pivot)
+    {
+      for (column = pivot; column < 4U; column++)
+      {
+        double swap = work[pivot][column];
+        work[pivot][column] = work[best][column];
+        work[best][column] = swap;
+      }
+    }
+
+    {
+      double divisor = work[pivot][pivot];
+      for (column = pivot; column < 4U; column++)
+      {
+        work[pivot][column] /= divisor;
+      }
+    }
+
+    for (row = 0U; row < 3U; row++)
+    {
+      if (row != pivot)
+      {
+        double factor = work[row][pivot];
+        for (column = pivot; column < 4U; column++)
+        {
+          work[row][column] -= factor * work[pivot][column];
+        }
+      }
+    }
+  }
+
+  for (row = 0U; row < 3U; row++)
+  {
+    result[row] = work[row][3];
+  }
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef Touch_Calibrate4Point(const Touch_Point raw[4],
+                                        const Touch_Point screen[4])
+{
+  double matrix[3][3] = {{0.0}};
+  double rhs_x[3] = {0.0, 0.0, 0.0};
+  double rhs_y[3] = {0.0, 0.0, 0.0};
+  double x_coefficients[3];
+  double y_coefficients[3];
+  Touch_Calibration calibration;
+  uint8_t index;
+
+  if ((raw == NULL) || (screen == NULL))
+  {
+    return HAL_ERROR;
+  }
+
+  for (index = 0U; index < 4U; index++)
+  {
+    double x = raw[index].x;
+    double y = raw[index].y;
+    double screen_x = screen[index].x;
+    double screen_y = screen[index].y;
+
+    if ((raw[index].x > TOUCH_RAW_COORD_MAX) ||
+        (raw[index].y > TOUCH_RAW_COORD_MAX) ||
+        (screen[index].x >= LCDTFT_WIDTH) ||
+        (screen[index].y >= LCDTFT_HEIGHT))
+    {
+      return HAL_ERROR;
+    }
+    matrix[0][0] += x * x;
+    matrix[0][1] += x * y;
+    matrix[0][2] += x;
+    matrix[1][1] += y * y;
+    matrix[1][2] += y;
+    matrix[2][2] += 1.0;
+    rhs_x[0] += x * screen_x;
+    rhs_x[1] += y * screen_x;
+    rhs_x[2] += screen_x;
+    rhs_y[0] += x * screen_y;
+    rhs_y[1] += y * screen_y;
+    rhs_y[2] += screen_y;
+  }
+  matrix[1][0] = matrix[0][1];
+  matrix[2][0] = matrix[0][2];
+  matrix[2][1] = matrix[1][2];
+
+  if ((Touch_SolveCalibration(matrix, rhs_x, x_coefficients) != HAL_OK) ||
+      (Touch_SolveCalibration(matrix, rhs_y, y_coefficients) != HAL_OK))
+  {
+    return HAL_ERROR;
+  }
+
+  if ((x_coefficients[0] > 8.0) || (x_coefficients[0] < -8.0) ||
+      (x_coefficients[1] > 8.0) || (x_coefficients[1] < -8.0) ||
+      (x_coefficients[2] > 8192.0) || (x_coefficients[2] < -8192.0) ||
+      (y_coefficients[0] > 8.0) || (y_coefficients[0] < -8.0) ||
+      (y_coefficients[1] > 8.0) || (y_coefficients[1] < -8.0) ||
+      (y_coefficients[2] > 8192.0) || (y_coefficients[2] < -8192.0))
+  {
+    return HAL_ERROR;
+  }
+
+  calibration.x_scale_q16 = (int32_t)(x_coefficients[0] * 65536.0);
+  calibration.x_y_scale_q16 = (int32_t)(x_coefficients[1] * 65536.0);
+  calibration.x_offset_q16 = (int32_t)(x_coefficients[2] * 65536.0);
+  calibration.y_x_scale_q16 = (int32_t)(y_coefficients[0] * 65536.0);
+  calibration.y_scale_q16 = (int32_t)(y_coefficients[1] * 65536.0);
+  calibration.y_offset_q16 = (int32_t)(y_coefficients[2] * 65536.0);
   return Touch_SetCalibration(&calibration);
 }
 

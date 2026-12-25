@@ -156,6 +156,14 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  /* Bring up the LCD and touch UI before unrelated peripherals. Several of
+   * the optional board peripherals can enter Error_Handler during init; that
+   * must not prevent the user from seeing the LCD startup/calibration page. */
+  MX_I2C4_Init();
+  MX_LTDC_Init();
+  MX_USART3_UART_Init();
+  Myapp_Init();
+
   MX_ADC1_Init();
   MX_ADC2_Init();
   MX_ADC3_Init();
@@ -163,17 +171,13 @@ int main(void)
   MX_FDCAN1_Init();
   MX_FDCAN2_Init();
   MX_FMC_Init();
-  MX_I2C4_Init();
-  MX_LTDC_Init();
   MX_QUADSPI_Init();
   MX_RTC_Init();
   MX_SAI2_Init();
   MX_SDMMC1_MMC_Init();
   MX_SPI2_Init();
-  MX_USART3_UART_Init();
   MX_USB_OTG_FS_PCD_Init();
   /* USER CODE BEGIN 2 */
-  Myapp_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */

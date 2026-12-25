@@ -120,6 +120,9 @@ HAL_StatusTypeDef Touch_GetCalibration(Touch_Calibration *calibration);
 /* Map three non-collinear raw samples to known LCD pixel targets. */
 HAL_StatusTypeDef Touch_Calibrate3Point(const Touch_Point raw[3],
                                         const Touch_Point screen[3]);
+/* Least-squares affine calibration from four measured targets. */
+HAL_StatusTypeDef Touch_Calibrate4Point(const Touch_Point raw[4],
+                                        const Touch_Point screen[4]);
 HAL_StatusTypeDef Touch_ApplyCalibration(Touch_Point *point);
 HAL_StatusTypeDef Touch_SetThreshold(uint8_t threshold);
 HAL_StatusTypeDef Touch_GetThreshold(uint8_t *threshold);
