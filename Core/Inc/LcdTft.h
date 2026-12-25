@@ -2,6 +2,7 @@
 #define LCD_TFT_H
 
 #include "main.h"
+#include <stdint.h>
 
 #define LCDTFT_WIDTH  480U
 #define LCDTFT_HEIGHT 272U
@@ -37,6 +38,8 @@ void LcdTft_DisplayOff(void);
 void LcdTft_Clear(uint16_t color);
 /* Pushes framebuffer changes from Cortex-M7 D-cache to LTDC-visible RAM. */
 void LcdTft_Flush(void);
+void LcdTft_BeginBatch(void);
+void LcdTft_EndBatch(void);
 HAL_StatusTypeDef LcdTft_DrawPixel(uint16_t x, uint16_t y, uint16_t color);
 HAL_StatusTypeDef LcdTft_FillRect(uint16_t x, uint16_t y,
                                   uint16_t width, uint16_t height,
@@ -47,6 +50,12 @@ HAL_StatusTypeDef LcdTft_DrawRect(uint16_t x, uint16_t y,
 HAL_StatusTypeDef LcdTft_DrawLine(uint16_t x0, uint16_t y0,
                                   uint16_t x1, uint16_t y1,
                                   uint16_t color);
+HAL_StatusTypeDef LcdTft_DrawThickLine(uint16_t x0, uint16_t y0,
+                                       uint16_t x1, uint16_t y1,
+                                       uint16_t color, uint8_t width);
+HAL_StatusTypeDef LcdTft_DrawEllipse(uint16_t x0, uint16_t y0,
+                                     uint16_t x1, uint16_t y1,
+                                     uint16_t color, uint8_t width);
 HAL_StatusTypeDef LcdTft_DrawHLine(uint16_t x, uint16_t y,
                                    uint16_t width, uint16_t color);
 HAL_StatusTypeDef LcdTft_DrawVLine(uint16_t x, uint16_t y,

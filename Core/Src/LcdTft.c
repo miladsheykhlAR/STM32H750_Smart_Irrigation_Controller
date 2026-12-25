@@ -1,4 +1,5 @@
 #include "LcdTft.h"
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -8,13 +9,48 @@ extern LTDC_HandleTypeDef hltdc;
 static uint16_t lcd_framebuffer[LCDTFT_WIDTH * LCDTFT_HEIGHT]
     __attribute__((aligned(32)));
 static uint8_t lcd_initialized;
+static uint8_t lcd_batch_depth;
+static uint8_t lcd_batch_dirty;
 
-/* The framebuffer is 32-byte aligned and its size is a multiple of 32. */
-void LcdTft_Flush(void)
+static void LcdTft_FlushNow(void)
 {
   SCB_CleanDCache_by_Addr((uint32_t *)lcd_framebuffer,
                           (int32_t)sizeof(lcd_framebuffer));
   __DSB();
+  lcd_batch_dirty = 0U;
+}
+
+/* The framebuffer is 32-byte aligned and its size is a multiple of 32. */
+void LcdTft_Flush(void)
+{
+  if (lcd_batch_depth != 0U)
+  {
+    lcd_batch_dirty = 1U;
+  }
+  else
+  {
+    LcdTft_FlushNow();
+  }
+}
+
+void LcdTft_BeginBatch(void)
+{
+  if (lcd_batch_depth < UINT8_MAX)
+  {
+    lcd_batch_depth++;
+  }
+}
+
+void LcdTft_EndBatch(void)
+{
+  if (lcd_batch_depth != 0U)
+  {
+    lcd_batch_depth--;
+    if ((lcd_batch_depth == 0U) && (lcd_batch_dirty != 0U))
+    {
+      LcdTft_FlushNow();
+    }
+  }
 }
 
 /* 5x7 font: uppercase letters, digits, space and common punctuation. */
@@ -406,6 +442,146 @@ HAL_StatusTypeDef LcdTft_DrawLine(uint16_t x0, uint16_t y0,
     }
   }
 
+  LcdTft_Flush();
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_DrawThickLine(uint16_t x0, uint16_t y0,
+                                       uint16_t x1, uint16_t y1,
+                                       uint16_t color, uint8_t width)
+{
+  int32_t x = x0;
+  int32_t y = y0;
+  int32_t target_x = x1;
+  int32_t target_y = y1;
+  int32_t dx;
+  int32_t dy;
+  int32_t step_x;
+  int32_t step_y;
+  int32_t error;
+  int32_t radius;
+
+  if ((x0 >= LCDTFT_WIDTH) || (x1 >= LCDTFT_WIDTH) ||
+      (y0 >= LCDTFT_HEIGHT) || (y1 >= LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+  if (width == 0U)
+  {
+    width = 1U;
+  }
+  radius = (int32_t)(width - 1U) / 2;
+  dx = (target_x >= x) ? (target_x - x) : (x - target_x);
+  dy = (target_y >= y) ? (target_y - y) : (y - target_y);
+  step_x = (x < target_x) ? 1 : -1;
+  step_y = (y < target_y) ? 1 : -1;
+  error = dx - dy;
+
+  for (;;)
+  {
+    int32_t py;
+    for (py = y - radius; py <= y + radius; py++)
+    {
+      int32_t px;
+      if ((py < 0) || (py >= (int32_t)LCDTFT_HEIGHT))
+      {
+        continue;
+      }
+      for (px = x - radius; px <= x + radius; px++)
+      {
+        if ((px >= 0) && (px < (int32_t)LCDTFT_WIDTH))
+        {
+          lcd_framebuffer[(uint32_t)py * LCDTFT_WIDTH + (uint32_t)px] = color;
+        }
+      }
+    }
+    if ((x == target_x) && (y == target_y))
+    {
+      break;
+    }
+    {
+      int32_t twice_error = 2 * error;
+      if (twice_error > -dy)
+      {
+        error -= dy;
+        x += step_x;
+      }
+      if (twice_error < dx)
+      {
+        error += dx;
+        y += step_y;
+      }
+    }
+  }
+  LcdTft_Flush();
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef LcdTft_DrawEllipse(uint16_t x0, uint16_t y0,
+                                     uint16_t x1, uint16_t y1,
+                                     uint16_t color, uint8_t width)
+{
+  uint16_t left;
+  uint16_t right;
+  uint16_t top;
+  uint16_t bottom;
+  float center_x;
+  float center_y;
+  float radius_x;
+  float radius_y;
+  uint32_t steps;
+  uint32_t step;
+  int32_t radius;
+
+  if ((x0 >= LCDTFT_WIDTH) || (x1 >= LCDTFT_WIDTH) ||
+      (y0 >= LCDTFT_HEIGHT) || (y1 >= LCDTFT_HEIGHT))
+  {
+    return HAL_ERROR;
+  }
+  left = (x0 < x1) ? x0 : x1;
+  right = (x0 > x1) ? x0 : x1;
+  top = (y0 < y1) ? y0 : y1;
+  bottom = (y0 > y1) ? y0 : y1;
+  if ((right == left) || (bottom == top))
+  {
+    return LcdTft_DrawThickLine(left, top, right, bottom, color, width);
+  }
+  if (width == 0U)
+  {
+    width = 1U;
+  }
+  radius = (int32_t)(width - 1U) / 2;
+  center_x = ((float)left + (float)right) * 0.5f;
+  center_y = ((float)top + (float)bottom) * 0.5f;
+  radius_x = ((float)right - (float)left) * 0.5f;
+  radius_y = ((float)bottom - (float)top) * 0.5f;
+  steps = (uint32_t)((radius_x > radius_y) ? radius_x : radius_y) * 6U;
+  if (steps < 48U)
+  {
+    steps = 48U;
+  }
+  for (step = 0U; step <= steps; step++)
+  {
+    float angle = (6.28318530718f * (float)step) / (float)steps;
+    int32_t px = (int32_t)(center_x + radius_x * cosf(angle) + 0.5f);
+    int32_t py = (int32_t)(center_y + radius_y * sinf(angle) + 0.5f);
+    int32_t dy;
+    for (dy = py - radius; dy <= py + radius; dy++)
+    {
+      int32_t dx;
+      if ((dy < 0) || (dy >= (int32_t)LCDTFT_HEIGHT))
+      {
+        continue;
+      }
+      for (dx = px - radius; dx <= px + radius; dx++)
+      {
+        if ((dx >= 0) && (dx < (int32_t)LCDTFT_WIDTH))
+        {
+          lcd_framebuffer[(uint32_t)dy * LCDTFT_WIDTH + (uint32_t)dx] = color;
+        }
+      }
+    }
+  }
   LcdTft_Flush();
   return HAL_OK;
 }

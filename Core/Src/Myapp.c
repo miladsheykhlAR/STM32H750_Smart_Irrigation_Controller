@@ -1,4 +1,5 @@
 #include "Myapp.h"
+#include "Paint.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -10,7 +11,7 @@ extern I2C_HandleTypeDef hi2c4;
 typedef enum
 {
   APP_TOUCH_CALIBRATING = 0,
-  APP_TOUCH_DOT_PAGE,
+  APP_TOUCH_PAINTING,
   APP_TOUCH_ERROR
 } App_TouchMode;
 
@@ -21,7 +22,6 @@ static uint8_t calibration_target_captured;
 static uint8_t calibration_sample_count;
 static uint32_t calibration_x_sum;
 static uint32_t calibration_y_sum;
-static uint8_t dot_touch_active;
 static Touch_Point calibration_raw[4];
 static const Touch_Point calibration_screen[4] =
 {
@@ -59,21 +59,6 @@ static void Myapp_DrawCalibrationPrompt(void)
                         LCDTFT_COLOR_GREEN : LCDTFT_COLOR_YELLOW);
 }
 
-static void Myapp_DrawTouchDot(const Touch_Point *point)
-{
-  uint16_t left = (point->x > 9U) ? (uint16_t)(point->x - 9U) : 0U;
-  uint16_t top = (point->y > 9U) ? (uint16_t)(point->y - 9U) : 0U;
-
-  /* Crosshair endpoints may clip at the panel edge, but the center pixel
-   * always uses the calibrated touch coordinate exactly. */
-  (void)LcdTft_DrawHLine(left, point->y, 19U, LCDTFT_COLOR_CYAN);
-  (void)LcdTft_DrawVLine(point->x, top, 19U, LCDTFT_COLOR_CYAN);
-  (void)LcdTft_FillRect((point->x > 1U) ? (uint16_t)(point->x - 1U) : 0U,
-                        (point->y > 1U) ? (uint16_t)(point->y - 1U) : 0U,
-                        3U, 3U, LCDTFT_COLOR_YELLOW);
-  (void)LcdTft_DrawPixel(point->x, point->y, LCDTFT_COLOR_WHITE);
-}
-
 static void Myapp_UpdateTouch(void)
 {
   Touch_State touch;
@@ -103,8 +88,14 @@ static void Myapp_UpdateTouch(void)
         else if (Touch_Calibrate4Point(calibration_raw,
                                        calibration_screen) == HAL_OK)
         {
-          app_touch_mode = APP_TOUCH_DOT_PAGE;
-          LcdTft_Clear(LCDTFT_COLOR_BLACK);
+          if (Paint_Init(&huart3) == HAL_OK)
+          {
+            app_touch_mode = APP_TOUCH_PAINTING;
+          }
+          else
+          {
+            app_touch_mode = APP_TOUCH_ERROR;
+          }
         }
         else
         {
@@ -170,44 +161,9 @@ static void Myapp_UpdateTouch(void)
     return;
   }
 
-  if (app_touch_mode == APP_TOUCH_DOT_PAGE)
+  if (app_touch_mode == APP_TOUCH_PAINTING)
   {
-    Touch_State raw_touch;
-    uint8_t index;
-
-    if (Touch_GetRawState(&raw_touch) != HAL_OK)
-    {
-      return;
-    }
-
-    if (raw_touch.count == 0U)
-    {
-      dot_touch_active = 0U;
-      return;
-    }
-
-    touch = raw_touch;
-    for (index = 0U; index < touch.count; index++)
-    {
-      if (Touch_ApplyCalibration(&touch.points[index]) != HAL_OK)
-      {
-        return;
-      }
-      Myapp_DrawTouchDot(&touch.points[index]);
-    }
-
-    if (dot_touch_active == 0U)
-    {
-      char message[80];
-      (void)snprintf(message, sizeof(message),
-                     "Touch raw X=%u Y=%u -> LCD X=%u Y=%u\r\n",
-                     (unsigned)raw_touch.points[0].x,
-                     (unsigned)raw_touch.points[0].y,
-                     (unsigned)touch.points[0].x,
-                     (unsigned)touch.points[0].y);
-      (void)Myapp_UART_SendString(message, 100U);
-      dot_touch_active = 1U;
-    }
+    Paint_Update();
   }
 }
 
@@ -229,7 +185,6 @@ void Myapp_Init(void)
   calibration_sample_count = 0U;
   calibration_x_sum = 0U;
   calibration_y_sum = 0U;
-  dot_touch_active = 0U;
   touch_status = Touch_Init(&hi2c4);
   if (touch_status == HAL_OK)
   {
