@@ -1,6 +1,6 @@
-../Core/Src/Myapp.c:34:13:Myapp_DrawCalibrationPrompt	56	static
-../Core/Src/Myapp.c:62:13:Myapp_UpdateTouch	168	static
-../Core/Src/Myapp.c:170:6:Myapp_Init	24	static
-../Core/Src/Myapp.c:202:6:Myapp_Loop	16	static
-../Core/Src/Myapp.c:232:19:Myapp_UART_SendString	16	static
-../Core/Src/Myapp.c:243:19:Myapp_UART_ReadLine	32	static
+../Core/Src/Myapp.c:33:13:Myapp_DrawCalibrationPrompt	64	static
+../Core/Src/Myapp.c:62:13:Myapp_UpdateTouch	112	static
+../Core/Src/Myapp.c:139:6:Myapp_Init	24	static
+../Core/Src/Myapp.c:173:6:Myapp_Loop	16	static
+../Core/Src/Myapp.c:203:19:Myapp_UART_SendString	16	static
+../Core/Src/Myapp.c:214:19:Myapp_UART_ReadLine	32	static

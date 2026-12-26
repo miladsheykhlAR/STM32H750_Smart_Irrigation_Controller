@@ -5,10 +5,14 @@
 
 # Add inputs and outputs from these tool invocations to the build variables 
 C_SRCS += \
+../Core/Src/BoardMemory.c \
+../Core/Src/Graphics.c \
 ../Core/Src/LcdTft.c \
 ../Core/Src/Led.c \
+../Core/Src/Menu.c \
 ../Core/Src/Myapp.c \
 ../Core/Src/Paint.c \
+../Core/Src/QspiAssets.c \
 ../Core/Src/Touch.c \
 ../Core/Src/main.c \
 ../Core/Src/stm32h7xx_hal_msp.c \
@@ -18,10 +22,14 @@ C_SRCS += \
 ../Core/Src/system_stm32h7xx.c 
 
 OBJS += \
+./Core/Src/BoardMemory.o \
+./Core/Src/Graphics.o \
 ./Core/Src/LcdTft.o \
 ./Core/Src/Led.o \
+./Core/Src/Menu.o \
 ./Core/Src/Myapp.o \
 ./Core/Src/Paint.o \
+./Core/Src/QspiAssets.o \
 ./Core/Src/Touch.o \
 ./Core/Src/main.o \
 ./Core/Src/stm32h7xx_hal_msp.o \
@@ -31,10 +39,14 @@ OBJS += \
 ./Core/Src/system_stm32h7xx.o 
 
 C_DEPS += \
+./Core/Src/BoardMemory.d \
+./Core/Src/Graphics.d \
 ./Core/Src/LcdTft.d \
 ./Core/Src/Led.d \
+./Core/Src/Menu.d \
 ./Core/Src/Myapp.d \
 ./Core/Src/Paint.d \
+./Core/Src/QspiAssets.d \
 ./Core/Src/Touch.d \
 ./Core/Src/main.d \
 ./Core/Src/stm32h7xx_hal_msp.d \
@@ -51,7 +63,7 @@ Core/Src/%.o Core/Src/%.su Core/Src/%.cyclo: ../Core/Src/%.c Core/Src/subdir.mk
 clean: clean-Core-2f-Src
 
 clean-Core-2f-Src:
-	-$(RM) ./Core/Src/LcdTft.cyclo ./Core/Src/LcdTft.d ./Core/Src/LcdTft.o ./Core/Src/LcdTft.su ./Core/Src/Led.cyclo ./Core/Src/Led.d ./Core/Src/Led.o ./Core/Src/Led.su ./Core/Src/Myapp.cyclo ./Core/Src/Myapp.d ./Core/Src/Myapp.o ./Core/Src/Myapp.su ./Core/Src/Paint.cyclo ./Core/Src/Paint.d ./Core/Src/Paint.o ./Core/Src/Paint.su ./Core/Src/Touch.cyclo ./Core/Src/Touch.d ./Core/Src/Touch.o ./Core/Src/Touch.su ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/stm32h7xx_hal_msp.cyclo ./Core/Src/stm32h7xx_hal_msp.d ./Core/Src/stm32h7xx_hal_msp.o ./Core/Src/stm32h7xx_hal_msp.su ./Core/Src/stm32h7xx_it.cyclo ./Core/Src/stm32h7xx_it.d ./Core/Src/stm32h7xx_it.o ./Core/Src/stm32h7xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_stm32h7xx.cyclo ./Core/Src/system_stm32h7xx.d ./Core/Src/system_stm32h7xx.o ./Core/Src/system_stm32h7xx.su
+	-$(RM) ./Core/Src/BoardMemory.cyclo ./Core/Src/BoardMemory.d ./Core/Src/BoardMemory.o ./Core/Src/BoardMemory.su ./Core/Src/Graphics.cyclo ./Core/Src/Graphics.d ./Core/Src/Graphics.o ./Core/Src/Graphics.su ./Core/Src/LcdTft.cyclo ./Core/Src/LcdTft.d ./Core/Src/LcdTft.o ./Core/Src/LcdTft.su ./Core/Src/Led.cyclo ./Core/Src/Led.d ./Core/Src/Led.o ./Core/Src/Led.su ./Core/Src/Menu.cyclo ./Core/Src/Menu.d ./Core/Src/Menu.o ./Core/Src/Menu.su ./Core/Src/Myapp.cyclo ./Core/Src/Myapp.d ./Core/Src/Myapp.o ./Core/Src/Myapp.su ./Core/Src/Paint.cyclo ./Core/Src/Paint.d ./Core/Src/Paint.o ./Core/Src/Paint.su ./Core/Src/QspiAssets.cyclo ./Core/Src/QspiAssets.d ./Core/Src/QspiAssets.o ./Core/Src/QspiAssets.su ./Core/Src/Touch.cyclo ./Core/Src/Touch.d ./Core/Src/Touch.o ./Core/Src/Touch.su ./Core/Src/main.cyclo ./Core/Src/main.d ./Core/Src/main.o ./Core/Src/main.su ./Core/Src/stm32h7xx_hal_msp.cyclo ./Core/Src/stm32h7xx_hal_msp.d ./Core/Src/stm32h7xx_hal_msp.o ./Core/Src/stm32h7xx_hal_msp.su ./Core/Src/stm32h7xx_it.cyclo ./Core/Src/stm32h7xx_it.d ./Core/Src/stm32h7xx_it.o ./Core/Src/stm32h7xx_it.su ./Core/Src/syscalls.cyclo ./Core/Src/syscalls.d ./Core/Src/syscalls.o ./Core/Src/syscalls.su ./Core/Src/sysmem.cyclo ./Core/Src/sysmem.d ./Core/Src/sysmem.o ./Core/Src/sysmem.su ./Core/Src/system_stm32h7xx.cyclo ./Core/Src/system_stm32h7xx.d ./Core/Src/system_stm32h7xx.o ./Core/Src/system_stm32h7xx.su
 
 .PHONY: clean-Core-2f-Src
 

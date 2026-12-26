@@ -1,0 +1,5 @@
+../Core/Src/BoardMemory.c:8:26:BoardMemory_SendSdramCommand	40	static
+../Core/Src/BoardMemory.c:22:19:BoardMemory_Init	40	static
+../Core/Src/BoardMemory.c:84:19:BoardMemory_Test	24	static,ignoring_inline_asm
+../Core/Src/BoardMemory.c:110:7:BoardMemory_SdramBase	4	static
+../Core/Src/BoardMemory.c:115:8:BoardMemory_SdramSize	4	static

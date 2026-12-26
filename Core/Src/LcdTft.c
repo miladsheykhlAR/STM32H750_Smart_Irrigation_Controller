@@ -5,17 +5,22 @@
 
 extern LTDC_HandleTypeDef hltdc;
 
-/* RGB565 framebuffer fits in the STM32H750B-DK D1 AXI SRAM. */
+/* Kept in external SDRAM so internal SRAM remains available to the system. */
 static uint16_t lcd_framebuffer[LCDTFT_WIDTH * LCDTFT_HEIGHT]
-    __attribute__((aligned(32)));
+    __attribute__((section(".sdram"), aligned(32)));
 static uint8_t lcd_initialized;
 static uint8_t lcd_batch_depth;
 static uint8_t lcd_batch_dirty;
 
 static void LcdTft_FlushNow(void)
 {
-  SCB_CleanDCache_by_Addr((uint32_t *)lcd_framebuffer,
-                          (int32_t)sizeof(lcd_framebuffer));
+  /* SystemInit leaves D-cache disabled in this project. The framebuffer is
+   * therefore already visible to LTDC; only clean it if cache is enabled. */
+  if ((SCB->CCR & SCB_CCR_DC_Msk) != 0U)
+  {
+    SCB_CleanDCache_by_Addr((uint32_t *)lcd_framebuffer,
+                            (int32_t)sizeof(lcd_framebuffer));
+  }
   __DSB();
   lcd_batch_dirty = 0U;
 }
@@ -203,6 +208,41 @@ void LcdTft_ShowDemo(void)
   LcdTft_Flush();
 }
 
+/* Known RGB565 bars for checking the LCD/framebuffer path without QSPI. */
+void LcdTft_ShowDebugPattern(void)
+{
+  static const uint16_t bars[8] =
+  {
+    0xFFFFU, 0xFFE0U, 0x07FFU, 0x07E0U,
+    0xF81FU, 0xF800U, 0x001FU, 0x0000U
+  };
+  static const uint16_t gray[8] =
+  {
+    0x0000U, 0x2104U, 0x4208U, 0x630CU,
+    0x8410U, 0xA514U, 0xC618U, 0xFFFFU
+  };
+  uint8_t i;
+
+  LcdTft_BeginBatch();
+  LcdTft_Clear(LCDTFT_COLOR_BLACK);
+  (void)LcdTft_FillRect(0U, 0U, LCDTFT_WIDTH, 34U,
+                        LCDTFT_RGB565(12U, 24U, 40U));
+  (void)LcdTft_WriteStringScaled(12U, 12U, "LCD RGB565 DEBUG", 2U,
+                                 LCDTFT_COLOR_WHITE,
+                                 LCDTFT_RGB565(12U, 24U, 40U));
+
+  for (i = 0U; i < 8U; i++)
+  {
+    uint16_t x = (uint16_t)i * 60U;
+    (void)LcdTft_FillRect(x, 38U, 60U, 178U, bars[i]);
+    (void)LcdTft_FillRect(x, 220U, 60U, 36U, gray[i]);
+  }
+
+  (void)LcdTft_WriteString(12U, 264U, "WHITE YELLOW CYAN GREEN MAGENTA RED BLUE BLACK",
+                           LCDTFT_COLOR_WHITE, LCDTFT_COLOR_BLACK);
+  LcdTft_EndBatch();
+}
+
 uint16_t LcdTft_GetWidth(void)
 {
   return LCDTFT_WIDTH;
@@ -215,46 +255,14 @@ uint16_t LcdTft_GetHeight(void)
 
 void LcdTft_BacklightOn(void)
 {
-  GPIO_InitTypeDef gpio = {0};
-
-  /* PK0 is LCD_BL / TIM8_CH3 on STM32H750B-DK. The panel backlight
-   * expects the timer output; a GPIO high does not enable its PWM input. */
-  __HAL_RCC_TIM8_CLK_ENABLE();
-  __HAL_RCC_GPIOK_CLK_ENABLE();
-  gpio.Pin = LCD_BL_Pin;
-  gpio.Mode = GPIO_MODE_AF_PP;
-  gpio.Pull = GPIO_NOPULL;
-  gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-  gpio.Alternate = GPIO_AF3_TIM8;
-  HAL_GPIO_Init(LCD_BL_GPIO_Port, &gpio);
-
-  /* TIM8_CH3 at full brightness (about 1 kHz from the board timer clock). */
-  TIM8->CR1 = 0U;
-  TIM8->PSC = 4U;
-  TIM8->ARR = 50000U;
-  TIM8->CCR3 = 50000U;
-  TIM8->CCMR2 = (6U << TIM_CCMR2_OC3M_Pos) | TIM_CCMR2_OC3PE;
-  TIM8->CCER = TIM_CCER_CC3E;
-  TIM8->EGR = TIM_EGR_UG;
-  TIM8->BDTR |= TIM_BDTR_MOE;
-  TIM8->CR1 = TIM_CR1_ARPE | TIM_CR1_CEN;
-  __DSB();
+  /* The .ioc configures PK0 as the LCD backlight GPIO output. */
+  HAL_GPIO_WritePin(LCD_BL_GPIO_Port, LCD_BL_Pin, GPIO_PIN_SET);
   HAL_GPIO_WritePin(LCD_DISP_EN_GPIO_Port, LCD_DISP_EN_Pin, GPIO_PIN_SET);
 }
 
 void LcdTft_BacklightOff(void)
 {
-  TIM8->CR1 &= ~TIM_CR1_CEN;
-  TIM8->CCER &= ~TIM_CCER_CC3E;
   HAL_GPIO_WritePin(LCD_BL_GPIO_Port, LCD_BL_Pin, GPIO_PIN_RESET);
-  {
-    GPIO_InitTypeDef gpio = {0};
-    gpio.Pin = LCD_BL_Pin;
-    gpio.Mode = GPIO_MODE_OUTPUT_PP;
-    gpio.Pull = GPIO_NOPULL;
-    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    HAL_GPIO_Init(LCD_BL_GPIO_Port, &gpio);
-  }
   HAL_GPIO_WritePin(LCD_DISP_EN_GPIO_Port, LCD_DISP_EN_Pin, GPIO_PIN_RESET);
 }
 
@@ -288,6 +296,11 @@ void LcdTft_Clear(uint16_t color)
     lcd_framebuffer[pixel] = color;
   }
   LcdTft_Flush();
+}
+
+uint16_t *LcdTft_GetFramebuffer(void)
+{
+  return lcd_framebuffer;
 }
 
 HAL_StatusTypeDef LcdTft_DrawPixel(uint16_t x, uint16_t y, uint16_t color)
@@ -332,6 +345,8 @@ HAL_StatusTypeDef LcdTft_FillRect(uint16_t x, uint16_t y,
     y_end = LCDTFT_HEIGHT;
   }
 
+  /* Use CPU stores here until the board's DMA2D path is validated. The
+   * photographed DMA2D output had a changing line stride, corrupting fills. */
   for (row = y; row < y_end; row++)
   {
     for (column = x; column < x_end; column++)

@@ -22,6 +22,16 @@ static I2C_HandleTypeDef *touch_i2c;
 static Touch_Rotation touch_rotation = TOUCH_ROTATION_0;
 static Touch_Calibration touch_calibration;
 static uint8_t touch_calibration_valid;
+static Touch_Point touch_calibration_targets[TOUCH_CALIBRATION_POINT_COUNT];
+static Touch_Point touch_calibration_raw[TOUCH_CALIBRATION_POINT_COUNT];
+static uint8_t touch_calibration_active;
+static uint8_t touch_calibration_target_index;
+static uint8_t touch_calibration_target_captured;
+static uint8_t touch_calibration_touch_down;
+static uint8_t touch_calibration_sample_count;
+static uint8_t touch_calibration_restarted;
+static uint32_t touch_calibration_x_sum;
+static uint32_t touch_calibration_y_sum;
 static uint8_t gesture_was_active;
 static uint8_t gesture_dragging;
 static uint8_t gesture_long_sent;
@@ -559,6 +569,131 @@ HAL_StatusTypeDef Touch_Calibrate4Point(const Touch_Point raw[4],
   calibration.y_scale_q16 = (int32_t)(y_coefficients[1] * 65536.0);
   calibration.y_offset_q16 = (int32_t)(y_coefficients[2] * 65536.0);
   return Touch_SetCalibration(&calibration);
+}
+
+HAL_StatusTypeDef Touch_CalibrationBegin(
+    const Touch_Point screen_targets[TOUCH_CALIBRATION_POINT_COUNT])
+{
+  uint8_t index;
+
+  if (screen_targets == NULL)
+  {
+    return HAL_ERROR;
+  }
+  for (index = 0U; index < TOUCH_CALIBRATION_POINT_COUNT; index++)
+  {
+    if ((screen_targets[index].x >= LCDTFT_WIDTH) ||
+        (screen_targets[index].y >= LCDTFT_HEIGHT))
+    {
+      return HAL_ERROR;
+    }
+    touch_calibration_targets[index] = screen_targets[index];
+  }
+
+  memset(touch_calibration_raw, 0, sizeof(touch_calibration_raw));
+  touch_calibration_target_index = 0U;
+  touch_calibration_target_captured = 0U;
+  touch_calibration_touch_down = 0U;
+  touch_calibration_sample_count = 0U;
+  touch_calibration_x_sum = 0U;
+  touch_calibration_y_sum = 0U;
+  touch_calibration_restarted = 0U;
+  touch_calibration_active = 1U;
+  Touch_ResetCalibration();
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef Touch_CalibrationPoll(Touch_CalibrationProgress *progress)
+{
+  Touch_State state;
+  HAL_StatusTypeDef status;
+
+  if ((progress == NULL) || (touch_calibration_active == 0U))
+  {
+    return HAL_ERROR;
+  }
+
+  touch_calibration_restarted = 0U;
+  status = Touch_GetRawState(&state);
+  if (status != HAL_OK)
+  {
+    return status;
+  }
+
+  if (state.count == 0U)
+  {
+    uint8_t target_finished = touch_calibration_target_captured;
+    touch_calibration_touch_down = 0U;
+    touch_calibration_sample_count = 0U;
+    touch_calibration_x_sum = 0U;
+    touch_calibration_y_sum = 0U;
+    touch_calibration_target_captured = 0U;
+
+    if (target_finished != 0U)
+    {
+      touch_calibration_target_index++;
+      if (touch_calibration_target_index >= TOUCH_CALIBRATION_POINT_COUNT)
+      {
+        if (Touch_Calibrate4Point(touch_calibration_raw,
+                                  touch_calibration_targets) == HAL_OK)
+        {
+          touch_calibration_active = 0U;
+        }
+        else
+        {
+          touch_calibration_target_index = 0U;
+          touch_calibration_restarted = 1U;
+        }
+      }
+    }
+  }
+  else if (touch_calibration_target_captured == 0U)
+  {
+    if (touch_calibration_touch_down == 0U)
+    {
+      touch_calibration_touch_down = 1U;
+      touch_calibration_sample_count = 0U;
+      touch_calibration_x_sum = 0U;
+      touch_calibration_y_sum = 0U;
+    }
+
+    if ((state.points[0].x > TOUCH_RAW_COORD_MAX) ||
+        (state.points[0].y > TOUCH_RAW_COORD_MAX))
+    {
+      touch_calibration_sample_count = 0U;
+      touch_calibration_x_sum = 0U;
+      touch_calibration_y_sum = 0U;
+    }
+    else if (touch_calibration_sample_count < 4U)
+    {
+      touch_calibration_x_sum += state.points[0].x;
+      touch_calibration_y_sum += state.points[0].y;
+      touch_calibration_sample_count++;
+
+      if (touch_calibration_sample_count == 4U)
+      {
+        touch_calibration_raw[touch_calibration_target_index] =
+            state.points[0];
+        touch_calibration_raw[touch_calibration_target_index].x =
+            (uint16_t)(touch_calibration_x_sum / 4U);
+        touch_calibration_raw[touch_calibration_target_index].y =
+            (uint16_t)(touch_calibration_y_sum / 4U);
+        touch_calibration_target_captured = 1U;
+      }
+    }
+  }
+
+  progress->target_index = touch_calibration_target_index;
+  progress->target_captured = touch_calibration_target_captured;
+  progress->complete = (touch_calibration_active == 0U) ? 1U : 0U;
+  progress->restarted = touch_calibration_restarted;
+  progress->target = touch_calibration_targets[
+      (touch_calibration_target_index < TOUCH_CALIBRATION_POINT_COUNT) ?
+      touch_calibration_target_index : (TOUCH_CALIBRATION_POINT_COUNT - 1U)];
+  progress->raw = touch_calibration_raw[
+      (touch_calibration_target_index < TOUCH_CALIBRATION_POINT_COUNT) ?
+      touch_calibration_target_index : (TOUCH_CALIBRATION_POINT_COUNT - 1U)];
+  return HAL_OK;
 }
 
 HAL_StatusTypeDef Touch_ApplyCalibration(Touch_Point *point)

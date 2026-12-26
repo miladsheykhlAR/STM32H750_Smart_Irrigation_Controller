@@ -5,6 +5,7 @@
 
 #define TOUCH_MAX_POINTS 5U
 #define TOUCH_I2C_ADDRESS 0x38U
+#define TOUCH_CALIBRATION_POINT_COUNT 4U
 
 typedef enum
 {
@@ -48,6 +49,17 @@ typedef struct
   int32_t y_scale_q16;
   int32_t y_offset_q16;
 } Touch_Calibration;
+
+/* Snapshot of the four-point interactive calibration process. */
+typedef struct
+{
+  uint8_t target_index;
+  uint8_t target_captured;
+  uint8_t complete;
+  uint8_t restarted;
+  Touch_Point target;
+  Touch_Point raw;
+} Touch_CalibrationProgress;
 
 typedef enum
 {
@@ -123,6 +135,10 @@ HAL_StatusTypeDef Touch_Calibrate3Point(const Touch_Point raw[3],
 /* Least-squares affine calibration from four measured targets. */
 HAL_StatusTypeDef Touch_Calibrate4Point(const Touch_Point raw[4],
                                         const Touch_Point screen[4]);
+/* Start and poll the touch sampling flow; poll every 10-20 ms. */
+HAL_StatusTypeDef Touch_CalibrationBegin(
+    const Touch_Point screen_targets[TOUCH_CALIBRATION_POINT_COUNT]);
+HAL_StatusTypeDef Touch_CalibrationPoll(Touch_CalibrationProgress *progress);
 HAL_StatusTypeDef Touch_ApplyCalibration(Touch_Point *point);
 HAL_StatusTypeDef Touch_SetThreshold(uint8_t threshold);
 HAL_StatusTypeDef Touch_GetThreshold(uint8_t *threshold);

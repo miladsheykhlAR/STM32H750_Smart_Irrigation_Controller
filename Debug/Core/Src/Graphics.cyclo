@@ -1,0 +1,5 @@
+../Core/Src/Graphics.c:11:26:Graphics_WaitForTransfer	4
+../Core/Src/Graphics.c:35:19:Graphics_Init	1
+../Core/Src/Graphics.c:44:9:Graphics_IsReady	1
+../Core/Src/Graphics.c:49:19:Graphics_FillRgb565	7
+../Core/Src/Graphics.c:76:19:Graphics_BlitRgb565	10

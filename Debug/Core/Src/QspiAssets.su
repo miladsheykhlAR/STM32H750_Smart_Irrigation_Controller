@@ -1,0 +1,4 @@
+../Core/Src/QspiAssets.c:10:19:QspiAssets_Init	8	static
+../Core/Src/QspiAssets.c:27:19:QspiAssets_Read	80	static
+../Core/Src/QspiAssets.c:62:19:QspiAssets_LoadRgb565	80	static
+../Core/Src/QspiAssets.c:95:9:QspiAssets_IsReady	4	static

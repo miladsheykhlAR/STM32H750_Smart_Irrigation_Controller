@@ -1,9 +1,8 @@
 #include "Myapp.h"
 #include "Paint.h"
+#include "Menu.h"
 #include <stdio.h>
 #include <string.h>
-
-#define MYAPP_TOUCH_RAW_MAX 1023U
 
 extern UART_HandleTypeDef huart3;
 extern I2C_HandleTypeDef hi2c4;
@@ -11,19 +10,19 @@ extern I2C_HandleTypeDef hi2c4;
 typedef enum
 {
   APP_TOUCH_CALIBRATING = 0,
+  APP_TOUCH_MENU,
   APP_TOUCH_PAINTING,
   APP_TOUCH_ERROR
 } App_TouchMode;
 
 static App_TouchMode app_touch_mode;
-static uint8_t calibration_target_index;
-static uint8_t calibration_touch_down;
-static uint8_t calibration_target_captured;
-static uint8_t calibration_sample_count;
-static uint32_t calibration_x_sum;
-static uint32_t calibration_y_sum;
-static Touch_Point calibration_raw[4];
-static const Touch_Point calibration_screen[4] =
+static Touch_CalibrationProgress calibration_progress;
+static uint8_t calibration_prompt_valid;
+static uint8_t calibration_prompt_target;
+static uint8_t calibration_prompt_captured;
+static uint8_t calibration_log_valid;
+static uint8_t calibration_logged_target;
+static const Touch_Point calibration_targets[TOUCH_CALIBRATION_POINT_COUNT] =
 {
   {32U, 32U, 0U, 0U, 0U, 0U},
   {447U, 32U, 0U, 0U, 0U, 0U},
@@ -31,10 +30,11 @@ static const Touch_Point calibration_screen[4] =
   {32U, 239U, 0U, 0U, 0U, 0U}
 };
 
-static void Myapp_DrawCalibrationPrompt(void)
+static void Myapp_DrawCalibrationPrompt(
+    const Touch_CalibrationProgress *progress)
 {
   const uint16_t calibration_bg = LCDTFT_RGB565(0U, 28U, 72U);
-  const Touch_Point *target = &calibration_screen[calibration_target_index];
+  const Touch_Point *target = &progress->target;
   char prompt[24];
   uint16_t left = (target->x > 12U) ? (uint16_t)(target->x - 12U) : 0U;
   uint16_t top = (target->y > 12U) ? (uint16_t)(target->y - 12U) : 0U;
@@ -44,120 +44,89 @@ static void Myapp_DrawCalibrationPrompt(void)
   (void)LcdTft_WriteString(12U, 12U, "TOUCH CALIBRATION",
                            LCDTFT_COLOR_WHITE, calibration_bg);
   (void)snprintf(prompt, sizeof(prompt), "TOUCH TARGET %u OF 4",
-                 (unsigned)(calibration_target_index + 1U));
+                 (unsigned)(progress->target_index + 1U));
   (void)LcdTft_WriteString(12U, 28U, prompt,
                            LCDTFT_COLOR_CYAN, calibration_bg);
   (void)LcdTft_WriteString(12U, 44U,
-                           calibration_target_captured ?
+                           progress->target_captured ?
                            "RECORDED - RELEASE" : "HOLD TARGET, THEN RELEASE",
                            LCDTFT_COLOR_WHITE, calibration_bg);
   (void)LcdTft_DrawHLine(left, target->y, 25U, LCDTFT_COLOR_WHITE);
   (void)LcdTft_DrawVLine(target->x, top, 25U, LCDTFT_COLOR_WHITE);
   (void)LcdTft_FillRect((target->x > 2U) ? (uint16_t)(target->x - 2U) : 0U,
                         (target->y > 2U) ? (uint16_t)(target->y - 2U) : 0U,
-                        5U, 5U, calibration_target_captured ?
+                        5U, 5U, progress->target_captured ?
                         LCDTFT_COLOR_GREEN : LCDTFT_COLOR_YELLOW);
 }
 
 static void Myapp_UpdateTouch(void)
 {
-  Touch_State touch;
-
   if (app_touch_mode == APP_TOUCH_CALIBRATING)
   {
-    if (Touch_GetRawState(&touch) != HAL_OK)
+    uint8_t progress_changed;
+
+    if (Touch_CalibrationPoll(&calibration_progress) != HAL_OK)
     {
       return;
     }
 
-    if (touch.count == 0U)
+    if (calibration_progress.restarted != 0U)
     {
-      uint8_t finished_target = calibration_target_captured;
-      calibration_touch_down = 0U;
-      calibration_sample_count = 0U;
-      calibration_x_sum = 0U;
-      calibration_y_sum = 0U;
-      calibration_target_captured = 0U;
-      if (finished_target != 0U)
-      {
-        calibration_target_index++;
-        if (calibration_target_index < 4U)
-        {
-          Myapp_DrawCalibrationPrompt();
-        }
-        else if (Touch_Calibrate4Point(calibration_raw,
-                                       calibration_screen) == HAL_OK)
-        {
-          if (Paint_Init(&huart3) == HAL_OK)
-          {
-            app_touch_mode = APP_TOUCH_PAINTING;
-          }
-          else
-          {
-            app_touch_mode = APP_TOUCH_ERROR;
-          }
-        }
-        else
-        {
-          calibration_target_index = 0U;
-          Myapp_DrawCalibrationPrompt();
-        }
-      }
-      return;
+      calibration_log_valid = 0U;
     }
 
-    if (calibration_touch_down == 0U)
-    {
-      calibration_touch_down = 1U;
-      calibration_sample_count = 0U;
-      calibration_x_sum = 0U;
-      calibration_y_sum = 0U;
-    }
-
-    /* Average four 20 ms samples, then visibly acknowledge the touch. */
-    if (calibration_target_captured != 0U)
-    {
-      return;
-    }
-    /* FT5336 can briefly return 0xFFF for an unsettled/invalid coordinate.
-     * Discard it and keep waiting for four consecutive valid samples. */
-    if ((touch.points[0].x > MYAPP_TOUCH_RAW_MAX) ||
-        (touch.points[0].y > MYAPP_TOUCH_RAW_MAX))
-    {
-      calibration_sample_count = 0U;
-      calibration_x_sum = 0U;
-      calibration_y_sum = 0U;
-      return;
-    }
-    if (calibration_sample_count < 4U)
-    {
-      calibration_x_sum += touch.points[0].x;
-      calibration_y_sum += touch.points[0].y;
-      calibration_sample_count++;
-    }
-    if (calibration_sample_count < 4U)
-    {
-      return;
-    }
-
-    calibration_raw[calibration_target_index] = touch.points[0];
-    calibration_raw[calibration_target_index].x =
-        (uint16_t)(calibration_x_sum / 4U);
-    calibration_raw[calibration_target_index].y =
-        (uint16_t)(calibration_y_sum / 4U);
-    calibration_target_captured = 1U;
+    if (calibration_progress.target_captured != 0U &&
+        ((!calibration_log_valid) ||
+         (calibration_logged_target != calibration_progress.target_index)))
     {
       char message[72];
       (void)snprintf(message, sizeof(message),
                      "CAL %u raw X=%u Y=%u -> target X=%u Y=%u\r\n",
-                     (unsigned)(calibration_target_index + 1U),
-                     (unsigned)calibration_raw[calibration_target_index].x,
-                     (unsigned)calibration_raw[calibration_target_index].y,
-                     (unsigned)calibration_screen[calibration_target_index].x,
-                     (unsigned)calibration_screen[calibration_target_index].y);
+                     (unsigned)(calibration_progress.target_index + 1U),
+                     (unsigned)calibration_progress.raw.x,
+                     (unsigned)calibration_progress.raw.y,
+                     (unsigned)calibration_progress.target.x,
+                     (unsigned)calibration_progress.target.y);
       (void)Myapp_UART_SendString(message, 100U);
+      calibration_log_valid = 1U;
+      calibration_logged_target = calibration_progress.target_index;
     }
-    Myapp_DrawCalibrationPrompt();
+
+    if (calibration_progress.complete != 0U)
+    {
+      Menu_Init();
+      app_touch_mode = APP_TOUCH_MENU;
+      return;
+    }
+
+    progress_changed = (uint8_t)(
+        (calibration_prompt_valid == 0U) ||
+        (calibration_prompt_target != calibration_progress.target_index) ||
+        (calibration_prompt_captured != calibration_progress.target_captured) ||
+        (calibration_progress.restarted != 0U));
+    if (progress_changed != 0U)
+    {
+      Myapp_DrawCalibrationPrompt(&calibration_progress);
+      calibration_prompt_valid = 1U;
+      calibration_prompt_target = calibration_progress.target_index;
+      calibration_prompt_captured = calibration_progress.target_captured;
+    }
+    return;
+  }
+
+  if (app_touch_mode == APP_TOUCH_MENU)
+  {
+    if (Menu_Update() == MENU_ACTION_OPEN_PAINT)
+    {
+      if (Paint_Init(&huart3) == HAL_OK)
+      {
+        app_touch_mode = APP_TOUCH_PAINTING;
+      }
+      else
+      {
+        app_touch_mode = APP_TOUCH_ERROR;
+      }
+    }
     return;
   }
 
@@ -179,16 +148,18 @@ void Myapp_Init(void)
   }
 
   app_touch_mode = APP_TOUCH_CALIBRATING;
-  calibration_target_index = 0U;
-  calibration_touch_down = 0U;
-  calibration_target_captured = 0U;
-  calibration_sample_count = 0U;
-  calibration_x_sum = 0U;
-  calibration_y_sum = 0U;
+  calibration_prompt_valid = 0U;
+  calibration_log_valid = 0U;
   touch_status = Touch_Init(&hi2c4);
-  if (touch_status == HAL_OK)
+  if ((touch_status == HAL_OK) &&
+      (Touch_CalibrationBegin(calibration_targets) == HAL_OK))
   {
-    Myapp_DrawCalibrationPrompt();
+    memset(&calibration_progress, 0, sizeof(calibration_progress));
+    calibration_progress.target = calibration_targets[0];
+    Myapp_DrawCalibrationPrompt(&calibration_progress);
+    calibration_prompt_valid = 1U;
+    calibration_prompt_target = calibration_progress.target_index;
+    calibration_prompt_captured = calibration_progress.target_captured;
   }
   else
   {

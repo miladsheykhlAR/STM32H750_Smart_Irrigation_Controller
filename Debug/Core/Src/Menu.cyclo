@@ -1,0 +1,4 @@
+../Core/Src/Menu.c:13:13:Menu_ShowAssetDiagnostic	3
+../Core/Src/Menu.c:48:13:Menu_DrawHome	3
+../Core/Src/Menu.c:82:6:Menu_Init	1
+../Core/Src/Menu.c:89:13:Menu_Update	29

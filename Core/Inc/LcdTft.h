@@ -27,6 +27,7 @@
 HAL_StatusTypeDef LcdTft_Init(void);
 void LcdTft_DeInit(void);
 void LcdTft_ShowDemo(void);
+void LcdTft_ShowDebugPattern(void);
 uint16_t LcdTft_GetWidth(void);
 uint16_t LcdTft_GetHeight(void);
 
@@ -36,6 +37,7 @@ HAL_StatusTypeDef LcdTft_DisplayOn(void);
 void LcdTft_DisplayOff(void);
 
 void LcdTft_Clear(uint16_t color);
+uint16_t *LcdTft_GetFramebuffer(void);
 /* Pushes framebuffer changes from Cortex-M7 D-cache to LTDC-visible RAM. */
 void LcdTft_Flush(void);
 void LcdTft_BeginBatch(void);

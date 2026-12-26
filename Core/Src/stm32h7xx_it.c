@@ -41,6 +41,20 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN PV */
+/* Fault snapshot: inspect these globals after pausing in HardFault_Handler_C. */
+volatile uint32_t g_hardfault_r0;
+volatile uint32_t g_hardfault_r1;
+volatile uint32_t g_hardfault_r2;
+volatile uint32_t g_hardfault_r3;
+volatile uint32_t g_hardfault_r12;
+volatile uint32_t g_hardfault_lr;
+volatile uint32_t g_hardfault_pc;
+volatile uint32_t g_hardfault_xpsr;
+volatile uint32_t g_hardfault_exc_return;
+volatile uint32_t g_hardfault_cfsr;
+volatile uint32_t g_hardfault_hfsr;
+volatile uint32_t g_hardfault_bfar;
+volatile uint32_t g_hardfault_mmfar;
 
 /* USER CODE END PV */
 
@@ -81,16 +95,42 @@ void NMI_Handler(void)
 /**
   * @brief This function handles Hard fault interrupt.
   */
-void HardFault_Handler(void)
+void HardFault_Handler_C(uint32_t *stacked_regs, uint32_t exc_return)
 {
-  /* USER CODE BEGIN HardFault_IRQn 0 */
-
-  /* USER CODE END HardFault_IRQn 0 */
+  g_hardfault_exc_return = exc_return;
+  if (stacked_regs != NULL)
+  {
+    g_hardfault_r0 = stacked_regs[0];
+    g_hardfault_r1 = stacked_regs[1];
+    g_hardfault_r2 = stacked_regs[2];
+    g_hardfault_r3 = stacked_regs[3];
+    g_hardfault_r12 = stacked_regs[4];
+    g_hardfault_lr = stacked_regs[5];
+    g_hardfault_pc = stacked_regs[6];
+    g_hardfault_xpsr = stacked_regs[7];
+  }
+  g_hardfault_cfsr = SCB->CFSR;
+  g_hardfault_hfsr = SCB->HFSR;
+  g_hardfault_bfar = SCB->BFAR;
+  g_hardfault_mmfar = SCB->MMFAR;
+  __DSB();
   while (1)
   {
-    /* USER CODE BEGIN W1_HardFault_IRQn 0 */
-    /* USER CODE END W1_HardFault_IRQn 0 */
+    /* Set a debugger breakpoint here to inspect the g_hardfault_* values. */
   }
+}
+
+__attribute__((naked)) void HardFault_Handler(void)
+{
+  __asm volatile
+  (
+    "tst lr, #4                \n"
+    "ite eq                    \n"
+    "mrseq r0, msp             \n"
+    "mrsne r0, psp             \n"
+    "mov r1, lr                \n"
+    "b HardFault_Handler_C    \n"
+  );
 }
 
 /**
